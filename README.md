@@ -14,4 +14,4 @@ Server guarda configuración, estado, permisos y auditoría en PostgreSQL. Las f
 4. Configura un proxy HTTPS delante del puerto local. Conserva las conexiones WebSocket y envía las peticiones a Server. En Kubernetes utiliza [los manifiestos de referencia](deploy/kubernetes/README.md).
 5. Crea tu cuenta en la web. En cada dispositivo busca **Vinculación**, introduce la URL HTTPS de Server y genera un código. Autoriza ese código en **Añadir Raspberry Pi**.
 
-Consulta la [API](API.md), el [modelo de seguridad](SECURITY.md) y la [arquitectura](ARCHITECTURE.md).
+Consulta la [API](API.md), el [modelo de seguridad](SECURITY.md) la [arquitectura](ARCHITECTURE.md) y las [pruebas](TESTING.md).

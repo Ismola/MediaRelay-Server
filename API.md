@@ -11,4 +11,4 @@ El explorador de Server usa `GET /api/v1/read` para destinos aprobados,
 `GET /api/v1/read/{id}/download?path=...` para transferir un original por
 streaming. Cada operación exige la sesión del propietario configurado.
 
-Edge has a separate [local API](https://github.com/Ismola/MediaRelay-Edge/blob/main/API.md).
+Edge tiene una [API local](https://github.com/Ismola/MediaRelay-Edge/blob/main/API.md).
