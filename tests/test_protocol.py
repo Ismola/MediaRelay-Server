@@ -1,11 +1,17 @@
 import os
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from mediarelay.contracts import Policy, Telemetry
 from mediarelay.server import app as server
 from mediarelay.server import migrate
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("MEDIARELAY_TEST_DB"),
+    reason="dedicated test PostgreSQL required",
+)
 
 
 def test_pairing_commands_conflicts_and_revocation(monkeypatch):
