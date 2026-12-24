@@ -156,6 +156,10 @@ def test_account_keeps_multiple_devices_and_offline_settings(monkeypatch):
         ).json()
         assert "edge" not in legacy["policy"]
         payload["settings"] = {"hotspot_mode": "no_internet"}
+        payload["hardware"] = {
+            "model": "Raspberry Pi 4 Model B",
+            "peripherals": [{"kind": "camera", "name": "Nikon D3000"}],
+        }
         payload["activity"] = {
             "transferring": 1,
             "waiting": 2,
@@ -179,3 +183,4 @@ def test_account_keeps_multiple_devices_and_offline_settings(monkeypatch):
         row = client.get("/api/v1/devices", headers=login).json()[0]
         assert row["online"] and row["reported"]["activity"]["transferring"] == 1
         assert row["reported"]["revision"] == row["revision"]
+        assert row["reported"]["hardware"] == payload["hardware"]

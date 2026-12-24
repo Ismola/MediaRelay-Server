@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- El acceso web incluye un enlace a GitHub.
+- El detalle de cada dispositivo muestra el modelo y los periféricos USB con dibujos de línea cuando Edge informa su inventario.
+
 ## 0.2.0
 
 - Server now ships from its own repository with its own PostgreSQL integration tests and deployment artifacts.

@@ -1,3 +1,5 @@
+import {hardwareView} from "./hardware.js";
+
 const auth = document.querySelector("#auth");
 const authContent = document.querySelector("#auth-content");
 const workspace = document.querySelector("#workspace");
@@ -284,7 +286,9 @@ async function serverView() {
     const running = devices.filter(device => !device.revoked);
     const cards = node("div", undefined, "device-grid");
     for (const device of devices) {
-      cards.append(panel(device.name, ...deviceSummary(device),
+      cards.append(panel(device.name,
+        ...(device.reported?.hardware ? [node("p", device.reported.hardware.model, "secondary")] : []),
+        ...deviceSummary(device),
         ...(device.revoked ? [] : [action("Gestionar", () => detail(device))])));
     }
     if (!devices.length) cards.append(panel("Dispositivos", node("p", "Vincula Edge para ver su estado.")));
@@ -307,6 +311,8 @@ function detail(device) {
   let currentRevision = device.revision;
   const summary = node("div");
   summary.replaceChildren(...deviceSummary(device));
+  const equipment = node("div");
+  equipment.append(hardwareView(device.reported?.hardware, !device.online));
   const command = name => data("devices/" + device.id + "/commands", "POST", {action: name, id: crypto.randomUUID()});
   const header = panel(device.name, summary,
     action("Buscar cámaras", async () => { await command("camera.scan"); feedback.textContent = "Orden en cola."; }),
@@ -339,10 +345,13 @@ function detail(device) {
     currentRevision = result.revision;
     feedback.textContent = "Configuración guardada. Se aplicará cuando el dispositivo esté conectado.";
   });
-  view.replaceChildren(action("Volver a dispositivos", render), header, panel("Configuración remota", settings));
+  view.replaceChildren(action("Volver a dispositivos", render), header, panel("Hardware", equipment), panel("Configuración remota", settings));
   watchDevices(summary, devices => {
     const next = devices.find(item => item.id === device.id);
-    if (next) summary.replaceChildren(...deviceSummary(next));
+    if (next) {
+      summary.replaceChildren(...deviceSummary(next));
+      equipment.replaceChildren(hardwareView(next.reported?.hardware, !next.online));
+    }
   });
 }
 async function render() {

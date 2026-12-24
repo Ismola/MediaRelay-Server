@@ -170,6 +170,7 @@ def info():
     return {
         "registration": os.environ.get("MEDIARELAY_REGISTRATION", "closed"),
         "device_settings": 1,
+        "hardware_inventory": 1,
     }
 
 
