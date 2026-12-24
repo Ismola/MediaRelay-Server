@@ -1,4 +1,5 @@
 const auth = document.querySelector("#auth");
+const authContent = document.querySelector("#auth-content");
 const workspace = document.querySelector("#workspace");
 const feedback = document.querySelector("#feedback");
 const authFeedback = document.querySelector("#auth-feedback");
@@ -124,17 +125,17 @@ async function signIn(values, register = false) {
 async function loginView() {
   const heading = node("h1", "MediaRelay");
   const description = node("p", "Control de dispositivos");
-  auth.replaceChildren(heading, description);
+  authContent.replaceChildren(heading, description);
   const login = () => form([
     field("email", "Correo electrónico", "email"), field("password", "Contraseña", "password")
   ], "Entrar", values => signIn(values), authFeedback);
-  auth.append(login());
+  authContent.append(login());
   const info = await data("info", "GET", undefined, false);
   if (info.registration !== "closed") {
-    auth.append(action("Crear cuenta", () => {
+    authContent.append(action("Crear cuenta", () => {
       const fields = [field("email", "Correo electrónico", "email"), field("password", "Contraseña", "password")];
       if (info.registration === "invite") fields.push(field("invite", "Invitación", "password"));
-      auth.replaceChildren(heading, description, form(fields, "Crear cuenta", values => signIn(values, true), authFeedback), action("Volver", loginView));
+      authContent.replaceChildren(heading, description, form(fields, "Crear cuenta", values => signIn(values, true), authFeedback), action("Volver", loginView));
     }));
   }
 }
