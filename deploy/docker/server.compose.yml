@@ -15,6 +15,7 @@ services:
         condition: service_completed_successfully
     environment:
       MEDIARELAY_DATABASE_URL: ${MEDIARELAY_DATABASE_URL:?Set MEDIARELAY_DATABASE_URL}
+      MEDIARELAY_CONTROL_KEY: "${MEDIARELAY_CONTROL_KEY:-}"
       MEDIARELAY_REGISTRATION: ${MEDIARELAY_REGISTRATION:-closed}
       MEDIARELAY_INVITE: ${MEDIARELAY_INVITE:-}
     ports:

@@ -1,3 +1,5 @@
+import {destinationSettings, deviceSettings, transferSettings} from "./preferences.js";
+import {networkPanel} from "./network-panel.js";
 import {hardwareView} from "./hardware.js";
 
 const auth = document.querySelector("#auth");
@@ -12,6 +14,15 @@ let access = sessionStorage.getItem("mediarelayAccess") || "";
 let active = "Resumen";
 let readDestinations = [];
 let explorer = null;
+const ui = {node, panel, toolbar, form, field, checkField, selectField, action, entries, entry, metrics, feedback};
+const managementTabs = ["Estado", "Red", "Destinos y reglas", "Transferencias", "Dispositivo"];
+const changeLabels = {
+  "config.update": "Ajustes del dispositivo", "network.join": "Guardar Wi-Fi", "network.select": "Cambiar de Wi-Fi",
+  "network.scan": "Buscar redes", "network.policy": "Activación del punto de acceso",
+  "hotspot.update": "Acceso al punto de acceso", "job.action": "Control del envío"
+};
+const outcomeLabels = {applied: "Aplicado", sent: "Entregado al gestor Wi-Fi", rejected: "La Pi rechazó el cambio",
+  conflict: "En conflicto con un cambio posterior", unavailable: "Gestión local no disponible", expired: "Caducado"};
 
 function node(tag, value, className) {
   const item = document.createElement(tag);
@@ -70,7 +81,9 @@ function form(fields, label, submit, message = feedback) {
   const result = node("form");
   const button = node("button", label, "primary");
   button.type = "submit";
-  result.append(...fields, button);
+  const controls = node("div", undefined, "form-actions");
+  controls.append(button);
+  result.append(...fields, controls);
   result.addEventListener("submit", async event => {
     event.preventDefault();
     message.textContent = "";
@@ -87,7 +100,7 @@ function form(fields, label, submit, message = feedback) {
 }
 function entries(items, render, empty) {
   const listing = node("div");
-  if (!items.length) listing.append(node("p", empty));
+  if (!items.length) listing.append(node("p", empty, "empty"));
   for (const item of items) listing.append(render(item));
   return listing;
 }
@@ -97,9 +110,22 @@ function entry(title, subtitle, actions = []) {
   label.append(node("strong", title), node("small", subtitle));
   const buttons = node("div", undefined, "actions");
   buttons.append(...actions);
-  row.append(label, buttons);
+  row.append(label);
+  if (actions.length) row.append(buttons);
   return row;
 }
+function toolbar(...buttons) {
+  const group = node("div", undefined, "actions");
+  group.append(...buttons);
+  return group;
+}
+
+function heading(title, description) {
+  const group = node("div", undefined, "auth-heading");
+  group.append(node("h1", title), node("p", description));
+  return group;
+}
+
 function metrics(values) {
   const grid = node("div", undefined, "grid");
   for (const [label, value] of values) {
@@ -125,20 +151,24 @@ async function signIn(values, register = false) {
   await render();
 }
 async function loginView() {
-  const heading = node("h1", "MediaRelay");
-  const description = node("p", "Control de dispositivos");
-  authContent.replaceChildren(heading, description);
-  const login = () => form([
+  const credentials = () => [
     field("email", "Correo electrónico", "email"), field("password", "Contraseña", "password")
-  ], "Entrar", values => signIn(values), authFeedback);
-  authContent.append(login());
+  ];
+  authFeedback.textContent = "";
+  authContent.replaceChildren(heading("Entra en tu cuenta", "Gestiona tus dispositivos y sigue el envío de tus fotos."),
+    form(credentials(), "Entrar", values => signIn(values), authFeedback));
   const info = await data("info", "GET", undefined, false);
-  if (info.registration !== "closed") {
-    authContent.append(action("Crear cuenta", () => {
-      const fields = [field("email", "Correo electrónico", "email"), field("password", "Contraseña", "password")];
+  if (info.registration !== "closed" && !auth.hidden) {
+    const alternative = node("div", undefined, "auth-alternative");
+    alternative.append(action("Crear cuenta", () => {
+      const fields = credentials();
       if (info.registration === "invite") fields.push(field("invite", "Invitación", "password"));
-      authContent.replaceChildren(heading, description, form(fields, "Crear cuenta", values => signIn(values, true), authFeedback), action("Volver", loginView));
+      authFeedback.textContent = "";
+      authContent.replaceChildren(heading("Crea tu cuenta", "Podrás vincular tus Raspberry Pi desde el panel."),
+        form(fields, "Crear cuenta", values => signIn(values, true), authFeedback),
+        action("Volver a iniciar sesión", loginView));
     }));
+    authContent.append(alternative);
   }
 }
 function selectField(name, label, options, value) {
@@ -291,7 +321,7 @@ async function serverView() {
         ...deviceSummary(device),
         ...(device.revoked ? [] : [action("Gestionar", () => detail(device))])));
     }
-    if (!devices.length) cards.append(panel("Dispositivos", node("p", "Vincula Edge para ver su estado.")));
+    if (!devices.length) cards.append(panel("Dispositivos", node("p", "Introduce el código de Vinculación de tu Raspberry Pi para empezar.", "empty")));
     dashboard.replaceChildren(metrics([
       ["Dispositivos", running.length], ["En línea", running.filter(item => item.online).length],
       ["Activas", running.filter(item => item.online && item.reported?.activity?.transferring).length]
@@ -307,14 +337,14 @@ async function serverView() {
   watchDevices(dashboard, update);
 }
 
-function detail(device) {
+async function detail(device) {
   let currentRevision = device.revision;
   const summary = node("div");
   summary.replaceChildren(...deviceSummary(device));
   const equipment = node("div");
   equipment.append(hardwareView(device.reported?.hardware, !device.online));
   const command = name => data("devices/" + device.id + "/commands", "POST", {action: name, id: crypto.randomUUID()});
-  const header = panel(device.name, summary,
+  const header = panel(device.name, summary, toolbar(
     action("Buscar cámaras", async () => { await command("camera.scan"); feedback.textContent = "Orden en cola."; }),
     action("Reintentar transferencias", async () => { await command("sync.retry"); feedback.textContent = "Orden en cola."; }),
     action("Revocar dispositivo", async () => {
@@ -322,7 +352,7 @@ function detail(device) {
         await data("devices/" + device.id, "DELETE");
         await render();
       }
-    }));
+    })));
   const base = device.desired || {};
   const configured = base.edge || {};
   const settings = form([
@@ -345,12 +375,112 @@ function detail(device) {
     currentRevision = result.revision;
     feedback.textContent = "Configuración guardada. Se aplicará cuando el dispositivo esté conectado.";
   });
-  view.replaceChildren(action("Volver a dispositivos", render), header, panel("Hardware", equipment), panel("Configuración remota", settings));
-  watchDevices(summary, devices => {
+  const settingsNavigation = node("nav");
+  settingsNavigation.setAttribute("aria-label", "Ajustes de la Raspberry Pi");
+  const content = node("div", undefined, "stack");
+  const changes = node("div");
+  let selection = "Estado";
+  let latest = null;
+  let activeNetwork = null;
+  let changeSignature = null;
+  const endpoint = "devices/" + device.id + "/management";
+
+  async function load() {
+    latest = await data(endpoint);
+    const signature = JSON.stringify(latest.changes);
+    if (signature !== changeSignature) {
+      changeSignature = signature;
+      changes.replaceChildren(...(latest.changes.length ?
+        [panel("Cambios en la Pi", entries(latest.changes, item => entry(
+          changeLabels[item.operation] || "Ajustes", outcomeLabels[item.outcome] || "Pendiente de la Pi"
+        ), ""))] : []));
+    }
+    return latest;
+  }
+
+  async function send(operation, values = {}) {
+    const response = await data(endpoint, "POST", {operation, values});
+    await load();
+    return response;
+  }
+
+  async function deviceData(path, method = "GET", values) {
+    const current = latest?.snapshot;
+    if (method === "GET") {
+      if (path === "network") {
+        if (!current?.network) throw new Error("La Pi aún no ha comunicado el estado de su red.");
+        return {...current.network, scan: current.scan};
+      }
+      if (path === "network/known") return current.known || {networks: []};
+      if (path === "network/scan") {
+        await send("network.scan");
+        return {scheduled: true, ...(current.scan || {})};
+      }
+    }
+    if (path.startsWith("settings?")) {
+      return send("config.update", {
+        revision: current.revision, configuration: values, apply_existing: path.endsWith("=true")
+      });
+    }
+    if (path.startsWith("jobs/")) {
+      return send("job.action", {id: Number(path.split("/")[1]), action: values.action});
+    }
+    const operations = {"network": "network.join", "network/select": "network.select",
+      "network/policy": "network.policy", "network/hotspot": "hotspot.update"};
+    if (operations[path]) return send(operations[path], values);
+    throw new Error("Ajuste no disponible.");
+  }
+
+  function saved(message) {
+    feedback.textContent = message;
+  }
+
+  async function showTab(tab) {
+    selection = tab;
+    activeNetwork = null;
+    feedback.textContent = "";
+    settingsNavigation.replaceChildren();
+    for (const name of managementTabs) {
+      const control = action(name, () => showTab(name));
+      if (name === tab) control.setAttribute("aria-current", "page");
+      settingsNavigation.append(control);
+    }
+    if (tab === "Estado") {
+      content.replaceChildren(panel("Hardware", equipment));
+      return;
+    }
+    try {
+      await load();
+      if (selection !== tab || !content.isConnected) return;
+      const snapshot = latest.snapshot;
+      if (!snapshot) {
+        content.replaceChildren(tab === "Dispositivo" ? panel("Ajustes de importación", settings) :
+          panel(tab, node("p", "Espera a que la Pi se conecte con una versión que admita estos ajustes.", "note")));
+      } else if (tab === "Red") {
+        activeNetwork = await networkPanel(ui, deviceData, {remote: true});
+        if (selection === tab) content.replaceChildren(activeNetwork.root);
+      } else if (tab === "Destinos y reglas") {
+        content.replaceChildren(destinationSettings(ui, deviceData, snapshot.configuration, saved, {remote: true}));
+      } else if (tab === "Transferencias") {
+        content.replaceChildren(transferSettings(ui, deviceData, snapshot.jobs, saved, {remote: true}));
+      } else {
+        content.replaceChildren(deviceSettings(ui, deviceData, snapshot.configuration, null, saved, {remote: true}));
+      }
+    } catch (error) {
+      if (selection === tab) content.replaceChildren(panel(tab, node("p", error.message, "note attention")));
+    }
+  }
+
+  view.replaceChildren(action("Volver a dispositivos", render), header, settingsNavigation, content, changes);
+  await showTab(selection);
+  await load().catch(() => {});
+  watchDevices(summary, async devices => {
     const next = devices.find(item => item.id === device.id);
     if (next) {
       summary.replaceChildren(...deviceSummary(next));
-      equipment.replaceChildren(hardwareView(next.reported?.hardware, !next.online));
+      if (selection === "Estado") equipment.replaceChildren(hardwareView(next.reported?.hardware, !next.online));
+      await load().catch(() => {});
+      await activeNetwork?.refresh().catch(() => {});
     }
   });
 }
@@ -359,6 +489,8 @@ async function render() {
   feedback.textContent = "";
   nav.replaceChildren();
   readDestinations = await data("read").catch(() => []);
+  document.querySelector("#page-title").textContent = active === "Resumen" ? "Tus dispositivos" : active;
+  document.querySelector("#page-description").textContent = active === "Resumen" ? "Consulta tus Raspberry Pi y sus transferencias." : "";
   const tabs = ["Resumen", "Auditoría"];
   if (readDestinations.length) tabs.push("Explorador");
   for (const tab of tabs) {

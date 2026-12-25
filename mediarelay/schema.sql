@@ -52,3 +52,22 @@ CREATE TABLE IF NOT EXISTS request_limits (
     bucket bigint NOT NULL,
     attempts integer NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS device_management (
+    device_id text PRIMARY KEY REFERENCES devices ON DELETE CASCADE,
+    snapshot jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS device_changes (
+    id uuid PRIMARY KEY,
+    device_id text NOT NULL REFERENCES devices ON DELETE CASCADE,
+    operation text NOT NULL,
+    payload text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '14 days',
+    completed_at timestamptz,
+    outcome text
+);
+CREATE INDEX IF NOT EXISTS device_changes_pending ON device_changes(device_id,created_at)
+    WHERE completed_at IS NULL;

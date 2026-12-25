@@ -184,3 +184,80 @@ def test_account_keeps_multiple_devices_and_offline_settings(monkeypatch):
         assert row["online"] and row["reported"]["activity"]["transferring"] == 1
         assert row["reported"]["revision"] == row["revision"]
         assert row["reported"]["hardware"] == payload["hardware"]
+
+
+def test_remote_private_changes_apply_only_to_their_device(monkeypatch):
+    import psycopg
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("MEDIARELAY_DATABASE_URL", os.environ["MEDIARELAY_TEST_DB"])
+    monkeypatch.setenv("MEDIARELAY_REGISTRATION", "open")
+    monkeypatch.setenv("MEDIARELAY_CONTROL_KEY", Fernet.generate_key().decode())
+    migrate()
+    with TestClient(server) as client:
+
+        def account():
+            token = client.post(
+                "/api/v1/register",
+                json={
+                    "email": f"{uuid4().hex}@example.test",
+                    "password": "test-password-123",
+                },
+            ).json()["token"]
+            return {"Authorization": f"Bearer {token}"}
+
+        owner, other = account(), account()
+        device_id, proof = uuid4().hex, uuid4().hex
+        code = client.post(
+            "/api/v1/pair",
+            json={
+                "device_id": device_id,
+                "name": "Travel",
+                "proof": proof,
+            },
+        ).json()["code"]
+        assert (
+            client.post(
+                "/api/v1/pair/approve", json={"code": code}, headers=owner
+            ).status_code
+            == 200
+        )
+        route = f"/api/v1/devices/{device_id}/management"
+        change = {
+            "operation": "network.join",
+            "values": {"ssid": "Holiday", "password": "synthetic-password"},
+        }
+        assert client.post(route, json=change, headers=other).status_code == 404
+        assert client.get(route, headers=other).status_code == 404
+        queued = client.post(route, json=change, headers=owner)
+        assert queued.status_code == 202
+        command_id = queued.json()["id"]
+        with psycopg.connect(os.environ["MEDIARELAY_TEST_DB"]) as db:
+            stored = db.execute(
+                "SELECT payload FROM device_changes WHERE id=%s", (command_id,)
+            ).fetchone()
+            assert "synthetic-password" not in stored[0]
+        assert "synthetic-password" not in client.get(route, headers=owner).text
+        device = {"Authorization": f"Bearer {proof}"}
+        expected = {
+            "snapshot": {"network": {"active_ssid": "Home", "password": "ignore-this"}}
+        }
+        first = client.post("/api/v1/device/management", json=expected, headers=device)
+        assert first.json()["change"]["values"] == change["values"]
+        expected["receipt"] = {"id": command_id, "outcome": "sent"}
+        assert (
+            client.post(
+                "/api/v1/device/management", json=expected, headers=device
+            ).json()["change"]
+            is None
+        )
+        visible = client.get(route, headers=owner).json()
+        assert visible["changes"][0]["outcome"] == "sent"
+        assert not visible["snapshot"]["network"]["password"]
+        with psycopg.connect(os.environ["MEDIARELAY_TEST_DB"]) as db:
+            assert (
+                db.execute(
+                    "SELECT payload FROM device_changes WHERE id=%s", (command_id,)
+                ).fetchone()[0]
+                is None
+            )

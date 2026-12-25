@@ -15,3 +15,10 @@ Server guarda configuración, estado, permisos y auditoría en PostgreSQL. Las f
 5. Crea tu cuenta en la web. En cada dispositivo busca **Vinculación**, introduce la URL HTTPS de Server y genera un código. Autoriza ese código en **Añadir Raspberry Pi**.
 
 Consulta la [API](API.md), el [modelo de seguridad](SECURITY.md) la [arquitectura](ARCHITECTURE.md) y las [pruebas](TESTING.md).
+
+
+## Gestionar los ajustes de una Pi
+
+En **Tus dispositivos → Gestionar** se abren las pestañas **Red**, **Destinos y reglas**, **Transferencias** y **Dispositivo**. Server conserva el último estado comunicado por Edge. Los cambios se entregan al reconectar y se muestran como pendientes hasta que la Pi los reciba. Si una configuración local cambió después de la última lectura, vuelve a cargarla antes de guardar desde Server.
+
+Provisiona `MEDIARELAY_CONTROL_KEY` como secreto del servicio para habilitar esta función. Usa una clave Fernet independiente. Por ejemplo, genera el valor con `openssl rand 32 | base64 | tr '+/' '-_'` y guárdalo en el gestor de secretos. Server cifra el contenido de cada cambio pendiente y lo retira después de confirmar el resultado. Una copia de la configuración visible en Server excluye las contraseñas.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Acceso y panel rediseñados, con pestañas de configuración compartidas con Edge.
+- Administración remota de Wi-Fi, destinos, reglas, transferencias e importación con cambios pendientes cifrados.
+
 ## 0.2.1
 
 - El acceso web incluye un enlace a GitHub.

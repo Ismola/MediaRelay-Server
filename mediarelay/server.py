@@ -19,6 +19,7 @@ from pydantic import Field, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from .contracts import Contract, DevicePolicy, Identifier, PairRequest, Telemetry
+from .management import Change, Report, protect, redact, unprotect
 from .readback import destinations, download_remote, get_destination, list_collection
 from .web import application, bearer, digest, token
 
@@ -109,6 +110,7 @@ def limit(pool, key, maximum):
             db.execute("DELETE FROM request_limits WHERE bucket<%s", (minute - 5,))
             db.execute("DELETE FROM sessions WHERE expires_at<now()")
             db.execute("DELETE FROM pairings WHERE expires_at<now()")
+            db.execute("DELETE FROM device_changes WHERE expires_at<now()")
     if count > maximum:
         raise HTTPException(429, "Too many requests")
 
@@ -171,6 +173,7 @@ def info():
         "registration": os.environ.get("MEDIARELAY_REGISTRATION", "closed"),
         "device_settings": 1,
         "hardware_inventory": 1,
+        "remote_management": int(bool(os.environ.get("MEDIARELAY_CONTROL_KEY"))),
     }
 
 
@@ -276,6 +279,8 @@ def approve(body: Approval, account=Depends(owner), pool=Depends(pool_for)):
         if not device:
             raise HTTPException(409, "Active device must first be revoked")
         db.execute("DELETE FROM commands WHERE device_id=%s", (device["id"],))
+        db.execute("DELETE FROM device_changes WHERE device_id=%s", (device["id"],))
+        db.execute("DELETE FROM device_management WHERE device_id=%s", (device["id"],))
         db.execute(
             "UPDATE pairings SET approved=true WHERE proof=%s", (pending["proof"],)
         )
@@ -292,6 +297,70 @@ def devices(account=Depends(owner), pool=Depends(pool_for)):
             FROM devices WHERE account_id=%s ORDER BY name,id""",
             (account,),
         ).fetchall()
+
+
+def manageable_device(db, account, device_id):
+    available = db.execute(
+        "SELECT id FROM devices WHERE id=%s AND account_id=%s AND NOT revoked FOR UPDATE",
+        (device_id, account),
+    ).fetchone()
+    if not available:
+        raise HTTPException(404, "Dispositivo no disponible.")
+
+
+@app.get("/api/v1/devices/{device_id}/management")
+def management_view(
+    device_id: Identifier, account=Depends(owner), pool=Depends(pool_for)
+):
+    with pool.connection() as db:
+        manageable_device(db, account, device_id)
+        snapshot = db.execute(
+            "SELECT snapshot,updated_at FROM device_management WHERE device_id=%s",
+            (device_id,),
+        ).fetchone()
+        changes = db.execute(
+            """
+            SELECT id,operation,created_at,completed_at,
+              CASE WHEN completed_at IS NULL AND expires_at <= now() THEN 'expired' ELSE outcome END AS outcome
+            FROM device_changes WHERE device_id=%s ORDER BY created_at DESC LIMIT 10
+            """,
+            (device_id,),
+        ).fetchall()
+    return {
+        "snapshot": snapshot["snapshot"] if snapshot else None,
+        "updated_at": snapshot["updated_at"] if snapshot else None,
+        "changes": changes,
+    }
+
+
+@app.post("/api/v1/devices/{device_id}/management", status_code=202)
+def management_change(
+    device_id: Identifier,
+    change: Change,
+    account=Depends(owner),
+    pool=Depends(pool_for),
+):
+    limit(pool, "management:" + str(account), 30)
+    encrypted = protect(change)
+    identifier = uuid4()
+    with pool.connection() as db:
+        manageable_device(db, account, device_id)
+        db.execute(
+            "DELETE FROM device_changes WHERE device_id=%s AND expires_at <= now()",
+            (device_id,),
+        )
+        count = db.execute(
+            "SELECT count(*) AS pending FROM device_changes WHERE device_id=%s AND completed_at IS NULL",
+            (device_id,),
+        ).fetchone()["pending"]
+        if count >= 30:
+            raise HTTPException(409, "La Pi tiene demasiados cambios pendientes.")
+        db.execute(
+            "INSERT INTO device_changes(id,device_id,operation,payload) VALUES (%s,%s,%s,%s)",
+            (identifier, device_id, change.operation, encrypted),
+        )
+        audit(db, account, "management.queued", device_id)
+    return {"id": identifier, "status": "scheduled"}
 
 
 class Desired(Contract):
@@ -481,6 +550,49 @@ def acknowledge(pool, proof, identifier):
         ).fetchone()
         if done:
             audit(db, device["account_id"], done["action"] + ".completed", device["id"])
+
+
+@app.post("/api/v1/device/management")
+def management_sync(report: Report, request: Request, pool=Depends(pool_for)):
+    proof = digest(bearer(request))
+    limit(pool, "management-device:" + proof, 20)
+    with pool.connection() as db:
+        device = active_device(db, proof)
+        identifier = device["id"]
+        db.execute(
+            """
+            INSERT INTO device_management(device_id,snapshot) VALUES (%s,%s)
+            ON CONFLICT(device_id) DO UPDATE SET snapshot=excluded.snapshot,updated_at=now()
+            """,
+            (identifier, Jsonb(redact(report.snapshot))),
+        )
+        if report.receipt:
+            db.execute(
+                """
+                UPDATE device_changes SET completed_at=now(),outcome=%s,payload=NULL
+                WHERE id=%s AND device_id=%s AND completed_at IS NULL
+                """,
+                (report.receipt.outcome, report.receipt.id, identifier),
+            )
+        db.execute(
+            "DELETE FROM device_changes WHERE device_id=%s AND expires_at <= now()",
+            (identifier,),
+        )
+        pending = db.execute(
+            """
+            SELECT id,payload FROM device_changes
+            WHERE device_id=%s AND completed_at IS NULL ORDER BY created_at LIMIT 1
+            """,
+            (identifier,),
+        ).fetchone()
+    if not pending:
+        return {"change": None}
+    return {
+        "change": {
+            "id": str(pending["id"]),
+            **unprotect(pending["payload"]).model_dump(mode="json"),
+        }
+    }
 
 
 @app.post("/api/v1/device/heartbeat")
